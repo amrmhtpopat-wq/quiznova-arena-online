@@ -56,7 +56,7 @@ class BookToQuizContract(unittest.TestCase):
   quality=read('game_lab_ai_quality.py')
   self.assertIn("if data.get('consent') is not True:raise ValueError('ai_consent_required')",pro)
   self.assertIn("if not key:raise ValueError('ai_not_configured')",pro)
-  self.assertIn("result=verify_ai_rows(generated,selected_pages,maximum)",pro)
+  self.assertIn("verify_ai_rows(generated,selected_pages,maximum,return_reasons=True)",pro)
   self.assertIn("MAX_BOOK_BYTES=40_000_000",uploads)
   self.assertIn("if session['teacher_id']!=tid:",uploads)
   self.assertIn("WHERE id=? AND teacher_id=? AND archived=0",pro)
