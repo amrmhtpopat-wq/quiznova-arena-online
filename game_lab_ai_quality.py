@@ -136,6 +136,7 @@ def verify_ai_rows(raw_rows,selected_pages,maximum,return_reasons=False,evidence
         question={'q':q,'a':a,'g':group,'sourcePage':page,
                   'sourceQuote':quote,'origin':'ai','questionType':question_type,
                   'difficulty':level}
+        if evidence_id:question['sourceEvidenceId']=evidence_id
         explanation=str(row.get('explanation') or '').strip()[:240]
         if explanation:question['explanation']=explanation
         if question_type=='mcq':
