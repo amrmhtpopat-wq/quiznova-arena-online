@@ -375,7 +375,12 @@ def deterministic_draft(text,maximum):
             term=match.group('term').strip()
             answer=match.group('answer').strip()
             if len(answer)<18 or term.startswith(('في ','وهذا','أما ','لكن ')):continue
-            if re.match(r'(?:تنفذ|تعالج|تحفظ|تربط|تسمح|تعرض|تتيح|تحرك|تساعد|تحول|تخزن|توفر|تمكّن|تمكن)\s',answer):
+            function_verb=r'(?:تنفذ|تعالج|تحفظ|تربط|تسمح|تعرض|تتيح|تحرك|تساعد|تحول|تخزن|توفر|تمكّن|تمكن)'
+            # "CPU: وحدة تنفذ..." and "RAM: ذاكرة تحفظ..." have
+            # explicit evidence even when a noun precedes the action verb.
+            is_acronym=bool(re.fullmatch(r'[A-Z][A-Z0-9]{1,8}',term))
+            if (re.match(function_verb+r'\s',answer) or
+                (is_acronym and re.search(r'\b'+function_verb+r'\b',answer))):
                 add('ما وظيفة '+term+'؟',answer,page,line,'function')
 
         # Source-grounded facts where the PDF reading order separates a label
