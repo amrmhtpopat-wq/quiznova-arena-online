@@ -256,11 +256,30 @@ function renderQuestions(payload,mode){
  const stats=payload.generationStats,statsBox=el('tagBookEngineStats');
  if(stats){
   const coverage=stats.coverage||{};
-  statsBox.textContent='TAG AI V2 • المطلوب '+stats.requested+' • المقبول '+resultRows.length+
-    ' • المستبعد '+(stats.rejected||0)+' • مقاطع الدرس '+(stats.sections||1)+
+  const rejected=stats.rejectionReasons||{};
+  const labels={
+   source_quote_mismatch:'اقتباس لا يطابق نص الصفحة',
+   invalid_source_page:'رقم صفحة غير صحيح',
+   incomplete_question_or_quote:'سؤال أو مقتطف غير مكتمل',
+   invalid_choices:'خيارات غير سليمة',
+   invalid_answer:'صيغة إجابة غير سليمة',
+   duplicate:'سؤال مكرر',
+   options:'خيارات تحتاج تصحيحًا',
+   unclear:'صياغة غير واضحة',
+   answer:'إجابة غير صحيحة الصيغة',
+   invalid_structure:'استجابة غير منظمة'
+  };
+  const reasons=Object.entries(rejected).filter(([,count])=>Number(count)>0)
+   .sort((a,b)=>Number(b[1])-Number(a[1]))
+   .map(([key,count])=>(labels[key]||'فحص الجودة')+': '+count);
+  statsBox.textContent='TAG AI • المطلوب '+stats.requested+
+    ' • اقترح Gemini '+(stats.proposed||0)+' • المقبول '+resultRows.length+
+    ' • المستبعد '+(stats.rejected||0)+
     ' • صفحات مغطاة '+(coverage.coveredPages||0)+' من '+(coverage.extractablePages||payload.sourcePages)+
-    ' • طلبات AI المستخدمة '+(stats.providerCalls||1)+
-    '. مطابقة المقتطف لا تغني عن مراجعة صحة السؤال والإجابة.';
+    ' • صفحات بنص قليل '+(stats.shortTextPages||0)+
+    ' • طلبات AI المستخدمة '+(stats.providerCalls||0)+
+    (reasons.length?' • أسباب الاستبعاد: '+reasons.join('، '):'')+
+    '. مطابقة الاقتباس لا تغني عن مراجعة صحة السؤال والإجابة.';
  }else statsBox.textContent='مصادر مستخرجة من الكتاب. راجع الإجابة وكل سؤال قبل الاعتماد.';
  if(resultRows.length)notice('ظهرت '+resultRows.length+' أسئلة من '+payload.sourcePages+' صفحات. حدد المناسب ثم أضفه إلى محرر الاختبار.');
  else notice(payload.warning||'لم يُعثر على أسئلة موثقة. جرّب نطاق صفحات أكثر وضوحًا.',true);
