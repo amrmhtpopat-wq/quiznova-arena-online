@@ -6,6 +6,7 @@ claimed page of the teacher's saved book. Pure helpers; no API calls.
 from __future__ import annotations
 import re
 import unicodedata
+from collections import Counter
 
 
 def _plain(value):
@@ -33,26 +34,36 @@ def selected_ai_source(book,start,end,decode_pages,max_chars=26000,max_pages=25)
     return '\n\n'.join(fragments)[:max_chars],chosen
 
 
-def verify_ai_rows(raw_rows,selected_pages,maximum):
+def verify_ai_rows(raw_rows,selected_pages,maximum,return_reasons=False):
     """Only retain questions with a literal quote on the stated source page."""
     sources={int(p['p']):_plain(p['text']) for p in selected_pages}
     found=[]
     seen=set()
+    reasons=Counter()
     for row in raw_rows[:max(0,int(maximum))*3]:
         if not isinstance(row,dict):
+            reasons['invalid_structure']+=1
             continue
         q=str(row.get('q') or '').strip()[:200]
         a=str(row.get('a') or '').strip()[:100]
         quote=str(row.get('sourceQuote') or '').strip()[:240]
         try:page=int(row.get('sourcePage'))
-        except (ValueError,TypeError,OverflowError):continue
+        except (ValueError,TypeError,OverflowError):
+            reasons['invalid_source_page']+=1
+            continue
         normalized=_plain(quote)
         if not (8<=len(q)<=200 and 2<=len(a)<=100 and 14<=len(normalized)<=240):
+            reasons['incomplete_question_or_quote']+=1
             continue
-        if page not in sources or normalized not in sources[page]:
+        if page not in sources:
+            reasons['invalid_source_page']+=1
+            continue
+        if normalized not in sources[page]:
+            reasons['source_quote_mismatch']+=1
             continue
         signature=_plain(q)
         if signature in seen:
+            reasons['duplicate']+=1
             continue
         seen.add(signature)
         group=str(row.get('g') or '').strip()[:60] or ('صفحة '+str(page))
@@ -68,14 +79,24 @@ def verify_ai_rows(raw_rows,selected_pages,maximum):
         if explanation:question['explanation']=explanation
         if question_type=='mcq':
             choices=row.get('choices')
-            if not isinstance(choices,list) or len(choices)!=4:continue
+            if not isinstance(choices,list) or len(choices)!=4:
+                reasons['invalid_choices']+=1
+                continue
             choices=[str(v).strip()[:100] for v in choices]
-            if any(not v for v in choices):continue
-            if len({v.casefold() for v in choices})!=4:continue
-            if sum(v.casefold()==a.casefold() for v in choices)!=1:continue
+            if any(not v for v in choices):
+                reasons['invalid_choices']+=1
+                continue
+            if len({v.casefold() for v in choices})!=4:
+                reasons['invalid_choices']+=1
+                continue
+            if sum(v.casefold()==a.casefold() for v in choices)!=1:
+                reasons['invalid_choices']+=1
+                continue
             question['choices']=choices
         elif question_type=='true_false':
-            if a not in ('صح','خطأ'):continue
+            if a not in ('صح','خطأ'):
+                reasons['invalid_answer']+=1
+                continue
             question['choices']=['صح','خطأ']
         found.append(question)
         if len(found)>=maximum:
@@ -89,4 +110,4 @@ def verify_ai_rows(raw_rows,selected_pages,maximum):
         for page in sorted(buckets):
             if buckets[page]:
                 balanced.append(buckets[page].pop(0))
-    return balanced
+    return (balanced,dict(reasons)) if return_reasons else balanced
