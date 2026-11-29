@@ -365,7 +365,13 @@ def deterministic_draft(text,maximum):
             line=re.sub(r'\s+\d+\s*$','',line).strip()
             match=re.match(
                 r'(?P<term>[\u0621-\u064A][\u0621-\u064A ]{2,50})\s*[:：]\s*'
-                r'(?P<answer>.+)
+                r'(?P<answer>.+)$',line)
+            if not match:
+                # Abbreviations CPU / RAM are exact labels from the book.
+                match=re.match(
+                    r'(?P<term>[A-Z][A-Z0-9]{1,8})\s*[:：]\s*'
+                    r'(?P<answer>.+)$',line)
+            if not match:continue
             term=match.group('term').strip()
             answer=match.group('answer').strip()
             if len(answer)<18 or term.startswith(('في ','وهذا','أما ','لكن ')):continue
