@@ -710,6 +710,10 @@ def ai_generate_v2(tid,data):
     if count==0 and proposed==0:
         warning=('لم يقدم Gemini أسئلة قابلة للتدقيق من الصفحات المحددة. '
                  'افتح معاينة النص المستخرج، وحدد صفحتين إلى أربع صفحات تعليمية واضحة.')
+    elif count==0 and (rejection_reasons.get('invalid_evidence_id',0) or
+                       rejection_reasons.get('evidence_unrelated',0)):
+        warning=('اقترح Gemini '+str(proposed)+' سؤالًا لكن لم يربطها بمقاطع صحيحة من الكتاب. '
+                 'راجع معاينة الصفحات، ثم جرّب درسًا بصفحات نصية واضحة. لم تُقبل أدلة غير مرتبطة بالنص.')
     elif count==0 and rejection_reasons.get('source_quote_mismatch',0):
         warning=('اقترح Gemini '+str(proposed)+' سؤالًا، لكن تعذر إثبات الاقتباسات في نص صفحات الكتاب المحفوظ. '
                  'افتح معاينة الصفحات للتأكد أن النص سليم، ثم جرّب صفحات درس واضحة أو أعد رفع نسخة PDF نصية سليمة أو Word.')
