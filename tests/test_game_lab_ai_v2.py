@@ -199,6 +199,7 @@ class BookEngineV2Test(unittest.TestCase):
   self.assertEqual(reasons.get('evidence_unrelated'),1)
  def test_actual_gemini_request_uses_only_bank_ids_and_recovers_quote(self):
   import io,json
+  pro.init()  # Create isolated AI usage table; no production database or provider.
   from unittest.mock import patch
   page={'p':1,'text':(
    'وحدة المعالجة المركزية تنفذ التعليمات وتعالج البيانات داخل الحاسوب. '
