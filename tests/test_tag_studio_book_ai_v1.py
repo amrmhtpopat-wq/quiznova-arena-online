@@ -14,7 +14,7 @@ class BookToQuizContract(unittest.TestCase):
   for name in ('tagBookFile','tagBookSelect','tagBookGrade','tagBookStart','tagBookEnd',
                'tagBookAi','tagBookExtract','tagBookAiConsent','tagBookResults','tagBookApply'):
    self.assertIn('id="'+name+'"',page,name)
-  self.assertIn("'/tag-studio-book-ai-v1.js?v=3'",auth)
+  self.assertIn("'/tag-studio-book-ai-v1.js?v=3.1'",auth)
   self.assertIn("script.src='/app.js?v=19.1'",auth)
   self.assertIn('window.TAG_ACCEPT_BOOK_ROWS=',builder)
   self.assertIn("q.reviewStatus='teacher_review_required'",builder)
@@ -56,7 +56,7 @@ class BookToQuizContract(unittest.TestCase):
   quality=read('game_lab_ai_quality.py')
   self.assertIn("if data.get('consent') is not True:raise ValueError('ai_consent_required')",pro)
   self.assertIn("if not key:raise ValueError('ai_not_configured')",pro)
-  self.assertIn("result=verify_ai_rows(generated,selected_pages,maximum)",pro)
+  self.assertIn("verify_ai_rows(generated,selected_pages,maximum,return_reasons=True)",pro)
   self.assertIn("MAX_BOOK_BYTES=40_000_000",uploads)
   self.assertIn("if session['teacher_id']!=tid:",uploads)
   self.assertIn("WHERE id=? AND teacher_id=? AND archived=0",pro)

@@ -19,6 +19,7 @@ import urllib.error
 import uuid
 import zipfile
 from urllib.parse import parse_qs
+from collections import Counter
 import platform_store as db
 import platform_api as auth
 import solo_api
@@ -97,6 +98,25 @@ def decode_source(value,max_size):
     return raw
 
 
+def pdf_layout_is_complete(default_text,layout_text):
+    """Reject pypdf layout output if it silently loses rotated page text.
+
+    Layout extraction may look long enough even after discarding important
+    rotated lines; compare token coverage against the ordinary extractor.
+    """
+    if not default_text.strip():
+        return bool(layout_text.strip())
+    if len(layout_text.strip())<max(60,int(len(default_text.strip())*.65)):
+        return False
+    tokens=lambda text: Counter(re.findall(r'\w+',text.casefold(),flags=re.UNICODE))
+    original=tokens(default_text)
+    if not original:
+        return bool(layout_text.strip())
+    rendered=tokens(layout_text)
+    retained=sum(min(n,rendered.get(term,0)) for term,n in original.items())
+    return retained/sum(original.values())>=.90
+
+
 def pdf_pages(data):
     from pypdf import PdfReader
     reader=PdfReader(io.BytesIO(data),strict=False)
@@ -114,7 +134,7 @@ def pdf_pages(data):
             # better; never silently discard the default extraction on failure.
             try:
                 layout=p.extract_text(extraction_mode='layout',layout_mode_space_vertically=False) or ''
-                if len(layout.strip())>=max(60,int(len(words.strip())*.65)):
+                if pdf_layout_is_complete(words,layout):
                     words=layout
             except (TypeError,ValueError,NotImplementedError):
                 pass
@@ -346,11 +366,21 @@ def deterministic_draft(text,maximum):
             match=re.match(
                 r'(?P<term>[\u0621-\u064A][\u0621-\u064A ]{2,50})\s*[:：]\s*'
                 r'(?P<answer>.+)$',line)
+            if not match:
+                # Abbreviations CPU / RAM are exact labels from the book.
+                match=re.match(
+                    r'(?P<term>[A-Z][A-Z0-9]{1,8})\s*[:：]\s*'
+                    r'(?P<answer>.+)$',line)
             if not match:continue
             term=match.group('term').strip()
             answer=match.group('answer').strip()
             if len(answer)<18 or term.startswith(('في ','وهذا','أما ','لكن ')):continue
-            if re.match(r'(?:تنفذ|تعالج|تحفظ|تربط|تسمح|تعرض|تتيح|تحرك|تساعد|تحول|تخزن|توفر|تمكّن|تمكن)\s',answer):
+            function_verb=r'(?:تنفذ|تعالج|تحفظ|تربط|تسمح|تعرض|تتيح|تحرك|تساعد|تحول|تخزن|توفر|تمكّن|تمكن)'
+            # "CPU: وحدة تنفذ..." and "RAM: ذاكرة تحفظ..." have
+            # explicit evidence even when a noun precedes the action verb.
+            is_acronym=bool(re.fullmatch(r'[A-Z][A-Z0-9]{1,8}',term))
+            if (re.match(function_verb+r'\s',answer) or
+                (is_acronym and re.search(r'\b'+function_verb+r'\b',answer))):
                 add('ما وظيفة '+term+'؟',answer,page,line,'function')
 
         # Source-grounded facts where the PDF reading order separates a label
@@ -572,9 +602,10 @@ def ai_generate(tid,data):
         generated=parsed.get('rows',[]) if isinstance(parsed,dict) else []
         if not isinstance(generated,list):raise ValueError('ai_invalid_response')
     except (ValueError,TypeError):raise ValueError('ai_invalid_response')
-    result=verify_ai_rows(generated,selected_pages,maximum)
+    result,verification_reasons=verify_ai_rows(generated,selected_pages,maximum,return_reasons=True)
     return {'book':metadata(book),'mode':'ai','rows':result,'count':len(result),
             'proposedCount':len(generated),'discardedCount':max(0,len(generated)-len(result)),
+            'rejectionReasons':verification_reasons,
             'sourcePages':len(selected_pages),'warning':(
              'لم أجد أسئلة موثقة باقتباس حرفي من الصفحات المختارة. جرّب نطاق صفحات أصغر أو أعد التوليد.'
              if not result else 'أنشأت '+str(len(result))+' أسئلة موثقة بنصوص من صفحات الكتاب من أصل '+str(maximum)+' مطلوبة. راجع الإجابات قبل الاعتماد؛ لا تنشر تلقائيًا.')}
@@ -622,6 +653,7 @@ def ai_generate_v2(tid,data):
     proposed=0
     discarded=0
     calls=0
+    rejection_reasons=Counter()
     started=time.monotonic()
     failures=[]
     for plan in plans:
@@ -638,9 +670,11 @@ def ai_generate_v2(tid,data):
         calls+=1
         proposed+=int(generated.get('proposedCount',len(generated['rows'])))
         discarded+=int(generated.get('discardedCount',0))
+        rejection_reasons.update(generated.get('rejectionReasons') or {})
         vetted,reasons=review_verified_rows(generated['rows'],approved,
                                              limit=requested,excluded=excluded)
         discarded+=sum(reasons.values())
+        rejection_reasons.update(reasons)
         approved.extend(vetted)
         if len(approved)>=requested:
             break
@@ -658,9 +692,11 @@ def ai_generate_v2(tid,data):
                 calls+=1
                 proposed+=int(replacement.get('proposedCount',len(replacement['rows'])))
                 discarded+=int(replacement.get('discardedCount',0))
+                rejection_reasons.update(replacement.get('rejectionReasons') or {})
                 vetted,reasons=review_verified_rows(replacement['rows'],approved,
                                                     limit=requested,excluded=excluded)
                 discarded+=sum(reasons.values())
+                rejection_reasons.update(reasons)
                 approved.extend(vetted)
             except ValueError as exc:
                 # Preserve already-verified questions; explicitly report this.
@@ -668,16 +704,28 @@ def ai_generate_v2(tid,data):
     result=distribute_by_pages(approved,requested)
     coverage=report_coverage(result,pages)
     count=len(result)
-    warning=('تم إنشاء '+str(count)+' من '+str(requested)+
-             ' سؤالًا موثق المصدر. راجع صياغة الإجابات والخيارات قبل النشر.')
-    if count<requested:
-        warning+=(' لم يدعم النص عددًا أكبر من الأسئلة الموثوقة دون تكرار.')
+    if count==0 and proposed==0:
+        warning=('لم يقدم Gemini أسئلة قابلة للتدقيق من الصفحات المحددة. '
+                 'افتح معاينة النص المستخرج، وحدد صفحتين إلى أربع صفحات تعليمية واضحة.')
+    elif count==0 and rejection_reasons.get('source_quote_mismatch',0):
+        warning=('اقترح Gemini '+str(proposed)+' سؤالًا، لكن تعذر إثبات الاقتباسات في نص صفحات الكتاب المحفوظ. '
+                 'افتح معاينة الصفحات للتأكد أن النص سليم، ثم جرّب صفحات درس واضحة أو أعد رفع نسخة PDF نصية سليمة أو Word.')
+    elif count==0:
+        warning=('اقترح Gemini '+str(proposed)+' سؤالًا، لكن لم يجتز أي منها فحص '
+                 'المصدر والصياغة والخيارات. راجع إحصاءات الرفض ومعاينة الصفحات.')
+    else:
+        warning=('تم قبول '+str(count)+' من '+str(requested)+
+                 ' أسئلة موثقة بالمصدر. راجع الإجابات والخيارات قبل النشر.')
+        if count<requested:
+            warning+=(' الأسئلة الباقية لم تستوف شروط التوثيق أو الجودة؛ لم تُضف أسئلة تخمينية.')
     if failures:
         warning+=' تعذر إكمال إحدى محاولات التوليد ('+failures[0][:50]+').'
     return {'book':metadata(book),'mode':'ai','rows':result,'count':count,
             'sourcePages':len(pages),'warning':warning,
             'generationStats':{'requested':requested,'providerCalls':calls,
               'proposed':proposed,'rejected':discarded,'sections':sum(len(p['sections']) for p in plans),
+              'rejectionReasons':dict(rejection_reasons),
+              'shortTextPages':sum(len(str(p.get('text') or '').strip())<120 for p in pages),
               'coverage':coverage,'teacherReviewRequired':True}}
 
 

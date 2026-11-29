@@ -1,0 +1,30 @@
+name: TAG AI V3 — Source verification and PDF extraction
+on:
+  pull_request:
+    branches: [main]
+    paths: ['game_lab_pro.py','game_lab_ai_quality.py','tag-studio-book-ai-v1.js','studio-auth.js','studio.html','tests/test_game_lab_ai_v2.py','tests/test_tag_studio_book_ai_v1.py','tests/test_game_lab_documents_v3.py','.github/workflows/tag-ai-v3-source-checks.yml']
+  push:
+    branches: [main]
+    paths: ['game_lab_pro.py','game_lab_ai_quality.py','tag-studio-book-ai-v1.js','studio-auth.js','studio.html','tests/test_game_lab_ai_v2.py','tests/test_tag_studio_book_ai_v1.py','tests/test_game_lab_documents_v3.py','.github/workflows/tag-ai-v3-source-checks.yml']
+permissions: {contents: read}
+jobs:
+  source-quality:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - name: Validate frontend script syntax
+        run: |
+          node --check tag-studio-book-ai-v1.js
+          node --check studio-auth.js
+          python -m py_compile game_lab_pro.py game_lab_ai_quality.py
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Test source matching, rejection diagnostics and PDF rotated-layout fallback
+        run: |
+          python -m unittest discover -s tests -p test_game_lab_ai_v2.py -v
+          python -m unittest discover -s tests -p test_tag_studio_book_ai_v1.py -v
+          python -m unittest discover -s tests -p test_game_lab_documents_v3.py -v
+          python -m unittest discover -s tests -p test_game_lab_quality.py -v
