@@ -65,7 +65,6 @@ def verify_ai_rows(raw_rows,selected_pages,maximum,return_reasons=False):
         if signature in seen:
             reasons['duplicate']+=1
             continue
-        seen.add(signature)
         group=str(row.get('g') or '').strip()[:60] or ('صفحة '+str(page))
         question_type=str(row.get('questionType') or 'short').strip()
         if question_type not in ('mcq','true_false','short'):
@@ -98,6 +97,7 @@ def verify_ai_rows(raw_rows,selected_pages,maximum,return_reasons=False):
                 reasons['invalid_answer']+=1
                 continue
             question['choices']=['صح','خطأ']
+        seen.add(signature)
         found.append(question)
         if len(found)>=maximum:
             break
