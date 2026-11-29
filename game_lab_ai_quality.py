@@ -11,6 +11,10 @@ from collections import Counter
 
 def _plain(value):
     text=unicodedata.normalize('NFKC',str(value or ''))
+    # Arabic hamza/alef and alef-maqsura orthography can vary between PDF
+    # extraction and Gemini copies; this is character normalization, not fuzzy
+    # evidence matching or permission to paraphrase the book.
+    text=text.translate(str.maketrans({'أ':'ا','إ':'ا','آ':'ا','ٱ':'ا','ى':'ي'}))
     text=re.sub(r'[\u064b-\u065f\u0670\u0640\u200b-\u200d]','',text)
     return re.sub(r'[^\w\u0621-\u064a]+',' ',text,flags=re.UNICODE).strip().casefold()
 
