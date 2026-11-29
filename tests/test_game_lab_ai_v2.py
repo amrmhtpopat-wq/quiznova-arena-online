@@ -126,6 +126,42 @@ class BookEngineV2Test(unittest.TestCase):
    with self.assertRaisesRegex(ValueError,'ai_not_configured'):
     pro.ai_generate_v2('t',{'bookId':BOOK['id'],'consent':True})
    mock.assert_not_called()
+ def test_pdf_layout_keeps_rotated_words_and_accepts_complete_columns(self):
+  base='الادخار وسيلة للحفاظ على المال للمستقبل. يشمل الدرس أنشطة تطبيقية وتمارين وملاحظات مهمة عن التوفير.'
+  complete='  '+base+'\n'
+  missing='الادخار وسيلة للحفاظ على المال للمستقبل. يشمل الدرس أنشطة تطبيقية وتمارين وملاحظات.'
+  self.assertTrue(pro.pdf_layout_is_complete(base,complete))
+  self.assertFalse(pro.pdf_layout_is_complete(base,missing))
+ def test_source_quote_rejection_reasons_and_safe_arabic_spelling(self):
+  from game_lab_ai_quality import verify_ai_rows
+  page=[{'p':3,'text':'الإدخار هو الاحتفاظ بجزء من الدخل لاستخدامه في المستقبل. الأسئلة تساعد الطلاب.'}]
+  example={'q':'ما المقصود بالادخار حسب تعريف الدرس؟',
+           'a':'الاحتفاظ بجزء من الدخل','sourcePage':3,
+           'sourceQuote':'الادخار هو الاحتفاظ بجزء من الدخل لاستخدامه في المستقبل',
+           'g':'الادخار','questionType':'mcq','choices':[
+             'الاحتفاظ بجزء من الدخل','إنفاق كامل الدخل','الاقتراض دون خطة','إهمال المصروفات']}
+  invalid_citation={**example,'q':'ما الذي يحدث عند إنفاق المال دون خطة؟',
+                    'sourceQuote':'يمكن الادخار من خلال شراء السلع فقط دون تخطيط'}
+  invalid_choice={**example,'choices':['نفس الإجابة','نفس الإجابة','نفس الإجابة','نفس الإجابة']}
+  rows,reasons=verify_ai_rows([invalid_citation,invalid_choice,example],page,5,return_reasons=True)
+  self.assertEqual(len(rows),1,rows)
+  self.assertEqual(reasons.get('source_quote_mismatch'),1)
+  self.assertEqual(reasons.get('invalid_choices'),1)
+  self.assertEqual(rows[0]['sourcePage'],3)
+ def test_zero_valid_questions_distinguishes_rejection_from_weak_text(self):
+  def fake_generate(_tid,settings):
+   return {'rows':[],'proposedCount':6,'discardedCount':6,
+           'rejectionReasons':{'source_quote_mismatch':6}}
+  with (patch.object(pro,'require_book',return_value=BOOK),
+        patch.object(pro,'selected_ai_source',return_value=('text',PAGES[:3])),
+        patch.dict(os.environ,{'GEMINI_API_KEY':'mock-key'}),
+        patch.object(pro,'ai_generate',side_effect=fake_generate)):
+   result=pro.ai_generate_v2('teacher1',{'bookId':BOOK['id'],
+       'startPage':1,'endPage':3,'count':12,'consent':True})
+  self.assertEqual(result['count'],0)
+  self.assertIn('تعذر إثبات الاقتباسات',result['warning'])
+  self.assertIn('source_quote_mismatch',result['generationStats']['rejectionReasons'])
+  self.assertGreater(result['generationStats']['proposed'],0)
  def test_browser_contract_and_pwa_cache_versions(self):
   html=Path('studio.html').read_text(encoding='utf-8')
   script=Path('tag-studio-book-ai-v1.js').read_text(encoding='utf-8')
