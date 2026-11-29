@@ -259,6 +259,8 @@ function renderQuestions(payload,mode){
   const rejected=stats.rejectionReasons||{};
   const labels={
    source_quote_mismatch:'اقتباس لا يطابق نص الصفحة',
+   invalid_evidence_id:'معرّف مقطع غير موجود أو رقم صفحة غير مطابق',
+   evidence_unrelated:'السؤال لا يرتبط بالمقطع المحدد',
    invalid_source_page:'رقم صفحة غير صحيح',
    incomplete_question_or_quote:'سؤال أو مقتطف غير مكتمل',
    invalid_choices:'خيارات غير سليمة',

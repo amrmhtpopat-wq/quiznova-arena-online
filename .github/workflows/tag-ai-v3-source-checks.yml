@@ -1,4 +1,4 @@
-name: TAG AI V3 — Source verification and PDF extraction
+name: TAG AI V4 — Verified evidence IDs, grounding and PDF extraction
 on:
   pull_request:
     branches: [main]
@@ -22,7 +22,7 @@ jobs:
           python -m py_compile game_lab_pro.py game_lab_ai_quality.py
       - name: Install dependencies
         run: pip install -r requirements.txt
-      - name: Test source matching, rejection diagnostics and PDF rotated-layout fallback
+      - name: Test Gemini evidence-ID recovery, rejection diagnostics and PDF fallback
         run: |
           python -m unittest discover -s tests -p test_game_lab_ai_v2.py -v
           python -m unittest discover -s tests -p test_tag_studio_book_ai_v1.py -v

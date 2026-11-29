@@ -38,7 +38,46 @@ def selected_ai_source(book,start,end,decode_pages,max_chars=26000,max_pages=25)
     return '\n\n'.join(fragments)[:max_chars],chosen
 
 
-def verify_ai_rows(raw_rows,selected_pages,maximum,return_reasons=False):
+def source_evidence_bank(selected_pages,max_chars=24000,max_quote_chars=215):
+    """Immutable, page-bound excerpts the model can reference by ID.
+
+    IDs and excerpts are created by the server from the teacher's saved text,
+    not from model-written quotations. Each excerpt is a literal page span.
+    The budget is bounded and shared across selected pages.
+    """
+    chosen=[p for p in selected_pages if str(p.get('text') or '').strip()]
+    if not chosen:return '',{}
+    quota=max(300,int(max_chars)//len(chosen)-50)
+    catalog={}
+    display=[]
+    for item in chosen:
+        page=int(item['p'])
+        source=str(item.get('text') or '')[:quota]
+        pos=0
+        index=0
+        while pos<len(source):
+            # Favor a sentence boundary after the minimum useful excerpt.
+            upper=min(len(source),pos+max_quote_chars)
+            cut=upper
+            if upper<len(source):
+                stops=[source.rfind(mark,pos+85,upper) for mark in ('.','؟','؛','!')]
+                last=max(stops)
+                if last>=pos+85:
+                    cut=last+1
+                else:
+                    last_space=source.rfind(' ',pos+100,upper)
+                    if last_space>=pos+100:cut=last_space
+            excerpt=source[pos:cut].strip()
+            pos=cut
+            if len(_plain(excerpt))<28:continue
+            index+=1
+            identifier='P'+str(page)+'-E'+str(index)
+            catalog[identifier]={'page':page,'quote':excerpt}
+            display.append(identifier+' | صفحة '+str(page)+' | '+excerpt)
+    return '\n'.join(display),catalog
+
+
+def verify_ai_rows(raw_rows,selected_pages,maximum,return_reasons=False,evidence_bank=None):
     """Only retain questions with a literal quote on the stated source page."""
     sources={int(p['p']):_plain(p['text']) for p in selected_pages}
     found=[]
@@ -55,12 +94,31 @@ def verify_ai_rows(raw_rows,selected_pages,maximum,return_reasons=False):
         except (ValueError,TypeError,OverflowError):
             reasons['invalid_source_page']+=1
             continue
+        if page not in sources:
+            reasons['invalid_source_page']+=1
+            continue
+        evidence_id=str(row.get('sourceEvidenceId') or '').strip()[:32]
+        if evidence_id:
+            # Model-chosen ID is merely a lookup request. The server supplies
+            # the quote from its own saved book and checks its original page.
+            entry=(evidence_bank or {}).get(evidence_id)
+            if not entry or int(entry['page'])!=page:
+                reasons['invalid_evidence_id']+=1
+                continue
+            quote=entry['quote']
+            # Basic independent relevance check, not a claim that the answer
+            # or distractors have been semantically fact-checked.
+            ignored={'ما','ماذا','كيف','لماذا','هل','اي','من','عن',
+                     'الي','الى','في','على','هذا','هذه','ذلك','اختر',
+                     'الاجابة','الصحيحة','السؤال','مع','حسب','الدرس'}
+            terms={t for t in _plain(q+' '+a).split()
+                   if len(t)>=4 and t not in ignored}
+            if terms and not terms.intersection(_plain(quote).split()):
+                reasons['evidence_unrelated']+=1
+                continue
         normalized=_plain(quote)
         if not (8<=len(q)<=200 and 2<=len(a)<=100 and 14<=len(normalized)<=240):
             reasons['incomplete_question_or_quote']+=1
-            continue
-        if page not in sources:
-            reasons['invalid_source_page']+=1
             continue
         if normalized not in sources[page]:
             reasons['source_quote_mismatch']+=1
@@ -78,6 +136,7 @@ def verify_ai_rows(raw_rows,selected_pages,maximum,return_reasons=False):
         question={'q':q,'a':a,'g':group,'sourcePage':page,
                   'sourceQuote':quote,'origin':'ai','questionType':question_type,
                   'difficulty':level}
+        if evidence_id:question['sourceEvidenceId']=evidence_id
         explanation=str(row.get('explanation') or '').strip()[:240]
         if explanation:question['explanation']=explanation
         if question_type=='mcq':

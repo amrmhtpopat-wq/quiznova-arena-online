@@ -162,13 +162,83 @@ class BookEngineV2Test(unittest.TestCase):
   self.assertIn('تعذر إثبات الاقتباسات',result['warning'])
   self.assertIn('source_quote_mismatch',result['generationStats']['rejectionReasons'])
   self.assertGreater(result['generationStats']['proposed'],0)
+ def test_server_evidence_ids_resolve_original_quotes_and_wrong_id_is_rejected(self):
+  from game_lab_ai_quality import source_evidence_bank,verify_ai_rows
+  page={'p':9,'text':(
+   'الادخار هو الاحتفاظ بجزء من الدخل لاستخدامه في المستقبل. '
+   'الميزانية تساعد الأسرة على تخطيط المصروفات اليومية واختيار الأولويات. '
+   'يساعد الادخار على الاستعداد للطوارئ والتخطيط للأهداف المستقبلية.')}
+  prompt,bank=source_evidence_bank([page])
+  self.assertIn('P9-E1 | صفحة 9 |',prompt)
+  self.assertIn('P9-E1',bank)
+  sample={'q':'ما المقصود بالادخار في الحياة اليومية؟',
+          'a':'الاحتفاظ بجزء من الدخل', 'g':'التخطيط المالي',
+          'sourcePage':9,'sourceEvidenceId':'P9-E1',
+          'sourceQuote':'هذا اقتباس مختلف اخترعه نموذج التوليد',
+          'questionType':'mcq','choices':[
+             'استهلاك كامل المال','شراء أشياء غير ضرورية',
+             'الاحتفاظ بجزء من الدخل','الاقتراض دون حاجة']}
+  rows,reasons=verify_ai_rows([sample],[page],4,return_reasons=True,evidence_bank=bank)
+  self.assertEqual(len(rows),1,(rows,reasons))
+  self.assertEqual(rows[0]['sourceQuote'],bank['P9-E1']['quote'])
+  self.assertEqual(rows[0]['sourceEvidenceId'],'P9-E1')
+  self.assertIn('الادخار هو الاحتفاظ',rows[0]['sourceQuote'])
+  self.assertNotIn('اقتباس مختلف',rows[0]['sourceQuote'])
+  invalid={**sample,'sourceEvidenceId':'P9-E999'}
+  rows,reasons=verify_ai_rows([invalid],[page],4,return_reasons=True,evidence_bank=bank)
+  self.assertEqual(rows,[])
+  self.assertEqual(reasons.get('invalid_evidence_id'),1)
+  wrong_page={**sample,'sourcePage':10}
+  rows,reasons=verify_ai_rows([wrong_page],[page],4,return_reasons=True,evidence_bank=bank)
+  self.assertEqual(rows,[])
+  self.assertEqual(reasons.get('invalid_source_page'),1)
+  unrelated={**sample,'q':'كم وزن المريخ بالنسبة لزحل؟',
+            'a':'الكواكب البعيدة'}
+  rows,reasons=verify_ai_rows([unrelated],[page],4,return_reasons=True,evidence_bank=bank)
+  self.assertEqual(rows,[])
+  self.assertEqual(reasons.get('evidence_unrelated'),1)
+ def test_actual_gemini_request_uses_only_bank_ids_and_recovers_quote(self):
+  import io,json
+  pro.init()  # Create isolated AI usage table; no production database or provider.
+  from unittest.mock import patch
+  page={'p':1,'text':(
+   'وحدة المعالجة المركزية تنفذ التعليمات وتعالج البيانات داخل الحاسوب. '
+   'وتقوم الذاكرة بتخزين البيانات مؤقتا أثناء عمل الجهاز. '
+   'وتتصل الأجهزة الأخرى بالحاسوب بواسطة منافذ مختلفة.')}
+  book={**BOOK,'page_count':1,'page_data':json.dumps([page],ensure_ascii=False)}
+  seen=[]
+  def fake_urlopen(request,timeout):
+   payload=json.loads(request.data)
+   prompt=payload['contents'][0]['parts'][0]['text']
+   seen.append(prompt)
+   schema=payload['generationConfig']['responseSchema']
+   self.assertIn('sourceEvidenceId',schema['properties']['rows']['items']['required'])
+   self.assertNotIn('sourceQuote',schema['properties']['rows']['items']['required'])
+   self.assertIn('P1-E1',prompt)
+   response={'rows':[{'q':'ما وظيفة وحدة المعالجة المركزية في الحاسوب؟',
+        'a':'تنفذ التعليمات','g':'الأجهزة','sourcePage':1,
+        'sourceEvidenceId':'P1-E1','questionType':'mcq',
+        'difficulty':'easy','choices':['تنفذ التعليمات','تطبع الأوراق',
+             'تطفئ الشاشة','تغير ألوان الطابعة'],'explanation':'وردت وظيفة المعالج في النص'}]}
+   answer={'candidates':[{'content':{'parts':[{'text':json.dumps(response,ensure_ascii=False)}]}}]}
+   return io.BytesIO(json.dumps(answer,ensure_ascii=False).encode('utf-8'))
+  with (patch.object(pro,'require_book',return_value=book),
+        patch.dict(os.environ,{'GEMINI_API_KEY':'test-placeholder-not-a-real-key'}),
+        patch.object(pro.urllib.request,'urlopen',side_effect=fake_urlopen)):
+   result=pro.ai_generate('teacher-fake-evidence',{'bookId':book['id'],
+        'startPage':1,'endPage':1,'consent':True,'count':4,
+        'grade':'السابع','subject':'المهارات الرقمية'})
+  self.assertTrue(seen)
+  self.assertEqual(result['count'],1,result)
+  self.assertIn('تنفذ التعليمات',result['rows'][0]['sourceQuote'])
+  self.assertEqual(result['rows'][0]['sourceEvidenceId'],'P1-E1')
  def test_browser_contract_and_pwa_cache_versions(self):
   html=Path('studio.html').read_text(encoding='utf-8')
   script=Path('tag-studio-book-ai-v1.js').read_text(encoding='utf-8')
   server=Path('game_lab_pro.py').read_text(encoding='utf-8')
   self.assertIn('id="tagBookQuestionMix"',html)
   self.assertIn('id="tagBookEngineStats"',html)
-  self.assertIn('studio-auth.js?v=13.7',html)
+  self.assertIn('studio-auth.js?v=13.8',html)
   self.assertIn('/api/game-lab/pro/books/ai/retry',server)
   self.assertIn('ai_generate_v2(tid,data)',server)
   self.assertIn('tag-book-retry',script)
