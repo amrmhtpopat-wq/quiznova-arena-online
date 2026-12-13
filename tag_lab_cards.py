@@ -284,10 +284,63 @@ def student_logout(h,data):
     h.send_json({"ok":True})
     return True
 
+def start_guest_game(a, data, h, name):
+    """Start a public, unassigned activity as a guest without cards or XP.
+
+    A class/card-assigned activity must never be accessible through this route.
+    Guest names are displayed in teacher reports but are not official student IDs.
+    """
+    aid = a["id"]
+    tid = a["teacher_id"]
+    if solo_api.limited(h, "tag_lab_guest:" + str(a["public_code"]) + ":" + name.casefold()):
+        return err(h, "rate_limited", 429)
+    payload = db.jload(a["payload"], {})
+    questions = payload.get("rows", [])
+    if not questions:
+        return err(h, "empty_activity", 409)
+    token = secrets.token_urlsafe(36)
+    digest = games.hashed(token)
+    timestamp = now()
+    state = {"rows": questions, "title": a["title"], "mode": a["mode"],
+             "duration": payload.get("time", 25), "index": 0, "score": 0,
+             "correct": 0, "finished": False, "xpGain": 0, "guest": True,
+             "studentName": name, "className": "زائر",
+             "sourceGroup": payload.get("sourceGroup") or aid,
+             "imageUrl": ("/api/game-lab/pro/image?id=" + str(payload.get("imageId")) +
+                          "&code=" + str(a["public_code"])) if payload.get("imageId") else ""}
+    with db.DB_LOCK:
+        with db.db_connection() as con:
+            cur = con.cursor()
+            # Guard access in the same transaction as the run INSERT.
+            cur.execute(db.sql(
+                "SELECT 1 FROM tag_lab_card_assignments "
+                "WHERE teacher_id=? AND activity_id=? LIMIT 1"), (tid, aid))
+            if cur.fetchone():
+                return err(h, "card_required_for_assignment", 403)
+            cur.execute(db.sql(
+                "INSERT INTO game_lab_runs "
+                "(token_hash,activity_id,teacher_id,student_id,student_name,class_name,"
+                "state,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)"),
+                (digest, aid, tid, None, name, "زائر", db.jdump(state),
+                 timestamp, timestamp))
+    h.send_json({"ok": True, "token": token, "state": games.state_view(state, digest)})
+    return True
+
+
 def start_game(a,data,h):
-    """Authenticated LAB card game start; no official students/XP writes."""
-    row=session(data.get("cardSession"))
-    if not row:return err(h,"card_session_required",403)
+    """Start an assigned card activity or an unrestricted public guest activity."""
+    card_session = data.get("cardSession")
+    if not card_session:
+        # The public QR player prompts for a name; no LAB card session exists
+        # until the student logs in with the card and PIN in the student portal.
+        name = data.get("guestName")
+        if isinstance(name, str) and 2 <= len(name.strip()) <= 40:
+            return start_guest_game(a, data, h, name.strip())
+        if data.get("card"):
+            return err(h, "card_session_required", 403)
+        return err(h, "name_required")
+    row=session(card_session)
+    if not row:return err(h,"invalid_session",403)
     if row["teacher_id"]!=a["teacher_id"]:
         return err(h,"not_assigned_to_card",403)
     aid=a["id"];rid=row["roster_id"];tid=row["teacher_id"]

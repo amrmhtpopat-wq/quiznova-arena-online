@@ -200,7 +200,12 @@ def join(h,data):
     s=state(room)
     if s['status']=='finished':return error(h,'room_closed',403)
     card=str(data.get('card') or '').strip()
-    if solo_api.limited(h,code):return error(h,'rate_limited',429)
+    # Apply per-player rate limits: a school class often shares one NAT IP.
+    # Limiting just the room code blocks every pupil after 30 joins.
+    identity = str(data.get('cardSession') or data.get('card') or
+                   data.get('guestName') or '').strip().casefold()[:90]
+    if solo_api.limited(h, 'live:' + code + ':' + identity):
+        return error(h,'rate_limited',429)
     if lab_mode.enabled():
         # Standalone TAG LAB never reads official or legacy student records.
         # A verified card identity is obtained only from a LAB-issued PIN session.
