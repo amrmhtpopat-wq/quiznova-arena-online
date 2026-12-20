@@ -31,10 +31,12 @@
 .v9-student-game .progress{height:11px!important;background:#172854;border-radius:99px!important;box-shadow:0 0 0 1px #7cc0f33b inset}
 .v9-student-game #progressBar{background:linear-gradient(90deg,#57ebc1,#69bdf4,#c4a3fc)!important;border-radius:99px!important;box-shadow:0 0 14px #63d2ee89}
 .v9-student-game .prompt{
- background:linear-gradient(135deg,#fffdf7,#edf1ff)!important;
- border:3px solid #fff!important;border-radius:23px!important;
- box-shadow:0 8px 0 #ffffff3b,0 21px 36px #000b2b6e!important;
- color:#213a63!important;font-size:clamp(22px,3vw,37px)!important;font-weight:950!important;
+ /* Question text is forced white by body.tag-playing #questionPanel .prompt;
+    never render it over the light card used by the previous v9 theme. */
+ background:linear-gradient(135deg,#123258,#173f70 58%,#264a7b)!important;
+ border:3px solid #9edcf5!important;border-radius:23px!important;
+ box-shadow:0 8px 0 #0c2747a8,0 21px 36px #07163069!important;
+ color:#f8fcff!important;font-size:clamp(22px,3vw,37px)!important;font-weight:950!important;
  line-height:1.55!important;margin:15px 0!important;padding:clamp(17px,2.2vw,31px)!important;
  overflow-wrap:anywhere;text-wrap:balance
 }
