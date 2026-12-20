@@ -26,7 +26,7 @@
 .mode-scene .btn{width:max-content;margin:auto}.question-card{overflow-wrap:anywhere}
 @media(max-width:650px){.scene-wheel{width:120px;height:120px;font-size:2.6rem}.scene-box{min-height:55px;padding:7px}.scene-bingo{gap:4px}.scene-bingo .choice{min-height:54px;font-size:.72rem}.scene-cross input{height:36px}.scene-balloon{animation:none}}
 @media(prefers-reduced-motion:reduce){.scene-balloon{animation:none!important}.scene-wheel{transition:none!important}}
-</style><link rel="stylesheet" href="/game-lab-v4-student.css?v=4.0"><link rel="stylesheet" href="/game-lab-student-v9.css?v=9.0">
+</style><link rel="stylesheet" href="/game-lab-v4-student.css?v=4.0"><link rel="stylesheet" href="/game-lab-student-v9.css?v=9.2.0">
 <link rel="icon" type="image/svg+xml" href="/assets/brand/tag-icon.svg">
 <style>
 /* TAG LAB V12: full viewport student play with responsive 2×2 answers. */
@@ -52,6 +52,21 @@ body.tag-playing #questionPanel .choice{min-height:clamp(68px,12dvh,115px)!impor
 body.tag-playing #questionPanel{gap:7px!important;padding:8px 16px!important}
 body.tag-playing #questionPanel .choice{min-height:58px!important;padding:7px!important}
 body.tag-playing #questionPanel .prompt{font-size:clamp(18px,2.3vw,27px)!important;margin:4px auto!important}
+}
+</style>
+<!-- Prevent the legacy cached white question card from hiding white text. -->
+<style id="tag-lab-question-contrast-v92">
+body.tag-playing #questionPanel #questionText{
+  background-color:#123258!important;
+  background-image:linear-gradient(135deg,#123258 0%,#173f70 58%,#264a7b 100%)!important;
+  color:#fff!important;
+  -webkit-text-fill-color:#fff!important;
+  opacity:1!important;
+  border:3px solid #a6dcf5!important;
+  border-radius:20px!important;
+  box-shadow:0 13px 34px rgba(5,18,45,.42)!important;
+  font-weight:900!important;
+  text-shadow:0 2px 3px rgba(4,17,38,.42)!important;
 }
 </style>
 </head>
